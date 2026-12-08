@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.0.17] - 2026-12-08
+
+### Changed
+
+- Upgrade the `@tars/stream` dependency to `2.1.2`.
+
+### Verification
+
+- Validate the declared and installed `@tars/stream` version in the dependency tests.
+
 ## [2.0.16] - 2026-12-08
 
 ### Added

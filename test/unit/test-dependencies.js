@@ -5,7 +5,7 @@ var expectedVersions = {
     "@tars/dyeing": "2.0.1",
     "@tars/monitor": "2.1.4",
     "@tars/registry": "2.0.6",
-    "@tars/stream": "2.1.0",
+    "@tars/stream": "2.1.2",
     "@tars/utils": "2.1.0"
 };
 

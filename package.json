@@ -1,7 +1,7 @@
 {
   "main": "protal.js",
   "name": "@tars/rpc",
-  "version": "2.0.16",
+  "version": "2.0.17",
   "types": "tars-rpc.d.ts",
   "description": "tars4nodejs的rpc通信框架",
   "scripts": {
@@ -29,7 +29,7 @@
     "@tars/dyeing": "^2.0.1",
     "@tars/monitor": "^2.1.4",
     "@tars/registry": "^2.0.6",
-    "@tars/stream": "^2.1.0",
+    "@tars/stream": "^2.1.2",
     "@tars/utils": "^2.1.0",
     "hashring": "^3.2.0"
   },
