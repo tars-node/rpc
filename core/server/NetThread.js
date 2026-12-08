@@ -23,7 +23,10 @@ NetThread.prototype.stop = function () {
         delete this._connections[key];
     }
 
-    this._listener.close();
+    if (this._listener) {
+        this._listener.close();
+        this._listener = undefined;
+    }
 };
 
 //从队列中删除某个连接
@@ -36,8 +39,13 @@ NetThread.prototype.initialize = function () {
 
     if (self._endpoint.sProtocol === "tcp") { //TCP的服务
         self._listener = net.createServer();
+        self._listener.maxConnections = self._adapter.maxconns;
         self._listener.listen(self._endpoint.iPort, self._endpoint.sHost);
         self._listener.on("connection", function (socket) {
+            if (Object.keys(self._connections).length >= self._adapter.maxconns) {
+                socket.destroy();
+                return;
+            }
             var conn = new TCPTransceiver();
             conn.socket    = socket;
             conn.adapter   = self._adapter;

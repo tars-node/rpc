@@ -44,6 +44,8 @@ var AdapterProxy = function () {
     this._frequenceFailInvoke   = 0;
     this._totalInvoke           = 0;
     this._timeoutInvoke         = 0;
+    this._destroyed              = false;
+    this._destroyTimer           = undefined;
 };
 module.exports.AdapterProxy = AdapterProxy;
 
@@ -77,6 +79,9 @@ AdapterProxy.prototype.initialize = function () {
 };
 
 AdapterProxy.prototype._getTrans = function () {
+    if (this._vTrans.length === 0) {
+        return undefined;
+    }
     var vTrans = this._vTrans.slice(0), trans;
     var hash;
     do {
@@ -95,6 +100,11 @@ AdapterProxy.prototype._getTrans = function () {
 AdapterProxy.prototype._resetQueue=function(){
     var self=this;
     var worker=self.worker;
+    if (worker._destroyed) {
+        self._rejectQueue(self._pTimeoutQueueY);
+        self._rejectQueue(self._pTimeoutQueueN);
+        return;
+    }
     if(self._worker._bRetryOnDestroy){
         self._pTimeoutQueueY.forEach(function (key) {
             var reqMessage = self._pTimeoutQueueY.pop(key, true);
@@ -114,20 +124,48 @@ AdapterProxy.prototype._resetQueue=function(){
     });
 }
 
+AdapterProxy.prototype._rejectQueue = function (queue) {
+    queue.forEach(function (key) {
+        var reqMessage = queue.pop(key, true);
+        if (!reqMessage) {
+            return;
+        }
+        reqMessage.clearTimeout();
+        reqMessage.promise.reject(new RpcCallError({
+            request: reqMessage,
+            response: undefined,
+            error: {
+                code: TarsError.CLIENT.CONN_CLOSED,
+                message: "rpc adapter has been destroyed"
+            }
+        }));
+    });
+};
+
 // 销毁当前的连接代理类，在如下的时机：
 // 第一，该服务端被从主控去除之后
 // 第二，关闭当前的连接
 AdapterProxy.prototype.destroy = function () {
     var self = this;
+    if (self._destroyed) {
+        return;
+    }
+    self._destroyed = true;
     self._resetQueue();
     //加上延时关闭逻辑，处理无损重启时仍然可以正常应答的调用
-    setTimeout(function () {
+    var close = function () {
         self._pTimeoutQueueY.clear();
         self._vTrans.forEach(function (trans) {
             trans.close();
         })
         self._vTrans.length=0;
-    }, self._worker.timeout)
+        self._destroyTimer = undefined;
+    };
+    if (self._worker._destroyed) {
+        close();
+    } else {
+        self._destroyTimer = setTimeout(close, self._worker.timeout);
+    }
 };
 
 //请求返回了，并且Transceiver获得了一个完整的请求，由Transceiver回调该接口
@@ -164,9 +202,17 @@ AdapterProxy.prototype.doTimeout = function ($reqMessage) {
 AdapterProxy.prototype.doInvoke = function () {
     // 遍历未发送的请求
     var self = this;
+    if (self._destroyed) {
+        self._rejectQueue(self._pTimeoutQueueN);
+        return;
+    }
     self._pTimeoutQueueN.forEach(function (key) {
         var reqMessage = self._pTimeoutQueueN.pop(key, true);
         var currentTrans = self._getTrans();
+        if (!currentTrans) {
+            self._doInvokeException(reqMessage);
+            return;
+        }
         reqMessage.LocalEndpoint  = currentTrans.LocalEndpoint;
         if (currentTrans.sendRequest(reqMessage.request)) {
             //单向请求不需要向请求成功队列里边加入数据，而是立即reject
@@ -202,6 +248,10 @@ AdapterProxy.prototype.invoke = function ($reqMessage) {
     $reqMessage.adapter = this;
     $reqMessage.RemoteEndpoint = this._endpoint;
     var currentTrans = this._getTrans();
+    if (!currentTrans) {
+        this._doInvokeException($reqMessage);
+        return;
+    }
     if (currentTrans.sendRequest($reqMessage.request)) {
         //第一次尝试时仅成功后设置LocalEndpoint，因为后续可能重新发送
         $reqMessage.LocalEndpoint  = currentTrans.LocalEndpoint;
@@ -220,6 +270,9 @@ AdapterProxy.prototype.invoke = function ($reqMessage) {
 
 // 设置当前代理类为无效
 AdapterProxy.prototype._setInactive = function () {
+    if (this._destroyed) {
+        return;
+    }
     this._activeStatus  = false;
     this._nextRetryTime = TimeProvider.nowTimestamp() + this._worker._checkTimeoutInfo.tryTimeInterval;
     this._vTrans.forEach(function (trans) {
@@ -227,8 +280,20 @@ AdapterProxy.prototype._setInactive = function () {
     })
 };
 
+// 连接层已经明确失败时立即屏蔽当前节点，不等待请求超时统计完成。
+// 已经发送的请求仍然保留在当前队列中，避免对非幂等请求自动重复执行。
+AdapterProxy.prototype._onTransceiverFailure = function () {
+    if (this._destroyed) {
+        return;
+    }
+    this._setInactive();
+    // 连接失败时，尚未发出的请求可以安全切换到其他节点。
+    // 已发出的请求只有在显式开启 bRetryOnDestroy 时才会重新入队。
+    this._resetQueue();
+};
+
 AdapterProxy.prototype._isPoolActive = function () {
-    return this._vTrans.every(function (trans) {
+    return this._vTrans.length > 0 && this._vTrans.every(function (trans) {
         return trans.hasConnected() || trans.isConnecting()
     });
 }
@@ -243,6 +308,9 @@ AdapterProxy.prototype._poolReconnect = function () {
 
 // 判断当前的接口代理实例是否可用
 AdapterProxy.prototype.checkActive = function ($bForceConnect) {
+    if (this._destroyed) {
+        return false;
+    }
     if (this._isPoolActive()) {
         return true;
     }
@@ -298,7 +366,9 @@ AdapterProxy.prototype._doFinishInvoke = function ($iResultCode) {
     this._totalInvoke++;
 
     if ($iResultCode !== 0) { //调用失败
-        this._timeoutInvoke++;
+        if ($iResultCode === TarsError.CLIENT.REQUEST_TIMEOUT) {
+            this._timeoutInvoke++;
+        }
         if (this._frequenceFailInvoke === 0) {
             this._frequenceFailTime = nowTime + this._worker._checkTimeoutInfo.minFrequenceFailTime;
         }
@@ -341,11 +411,11 @@ AdapterProxy.prototype.finishInvoke = function ($iResultCode, $reqMessage) {
         this._doFinishInvoke($iResultCode);
     }
     var packetType = 0;
-    if($reqMessage.request.property && $reqMessage.request.property.packetType === 1)
+    if($reqMessage.request && $reqMessage.request.property && $reqMessage.request.property.packetType === 1)
         packetType = 1;
 
     //如果是在正式环境，则上报统计信息(单向调用不需要上报)
-    if (process.env.TARS_MONITOR && packetType !== 1 && $reqMessage.worker.version == 1) {
+    if (process.env.TARS_MONITOR && packetType !== 1 && $reqMessage.worker && $reqMessage.worker.version == 1) {
         //正式环境需要上报统计数据
 
         var masterSetInfo = '', masterModuleName = '';

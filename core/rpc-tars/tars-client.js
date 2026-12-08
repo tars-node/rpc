@@ -5,14 +5,17 @@ var EventEmitter = require("events").EventEmitter;
 var util         = require("util");
 var TarsStream          = require("@tars/stream");
 var TarsPacket    = require("./RequestF.js").tars;
-var CreateNodeBuffer = require("./CreateNodeBuffer");
+var FrameDecoder = require("../util/FrameDecoder.js").FrameDecoder;
 
 var stream = function () {
     EventEmitter.call(this);
     this._name      = "tars";
-    this._data = [];
-    this._bufferLength = 0;
     this._version = 1;
+    var self = this;
+    this._decoder = new FrameDecoder({
+        onFrame: function (payload) { self._decode(payload); },
+        onError: function (error) { self._handleError(error); }
+    });
 }
 util.inherits(stream, EventEmitter);
 
@@ -82,71 +85,43 @@ var ProtoMessageResponse = function () {
 }
 
 stream.prototype.feed = function (data) {
-    if (this._bufferLength < 4 && this._data.length > 0) {
-        this._data[0] = Buffer.concat([this._data[0], data]);
+    this._decoder.feed(data);
+};
+
+stream.prototype._decode = function (payload) {
+    var is      = new TarsStream.TarsInputStream(new TarsStream.BinBuffer(payload));
+    var message = new ProtoMessageResponse();
+    if(this._version === TarsStream.Tup.TUP_SIMPLE || this._version === TarsStream.Tup.TUP_COMPLEX){
+        message.origin      = TarsPacket.RequestPacket._readFrom(is);
+        message.iRequestId  = message.origin.iRequestId;
+        var tup = new TarsStream.UniAttribute();
+        tup.tupVersion = message.origin.iVersion;
+        tup.decode(message.origin.sBuffer);
+
+        var iResultCode = message.origin.status.get("STATUS_RESULT_CODE");
+        iResultCode = iResultCode === undefined ? 0 : parseInt(iResultCode);
+        message.iResultCode = iResultCode;
+        message.origin.tup = tup;
+        message.origin.iRet = iResultCode;
+        message.origin.sBuffer = undefined;
     } else {
-        this._data.push(data);
+        message.origin      = TarsPacket.ResponsePacket._readFrom(is);
+        message.iRequestId  = message.origin.iRequestId;
+        message.iResultCode = message.origin.iRet;
+        message.sResultDesc = message.origin.sResultDesc;
     }
-    this._bufferLength += data.length;
 
-    if (this._bufferLength > 4) {
-        var Length = this._data[0].readUInt32BE(0);
-        //确保了一个完整的tars数据包
-        if (Length <= this._bufferLength) {
-            var BinBuffer = Buffer.concat(this._data, this._bufferLength)
-            for (var pos = 0; pos < BinBuffer.length; ) {
+    this.emit("message", message);
+};
 
-                var is      = new TarsStream.TarsInputStream(new TarsStream.BinBuffer(BinBuffer.slice(pos + 4, pos + Length)));
-                var message = new ProtoMessageResponse();
-                if(this._version === TarsStream.Tup.TUP_SIMPLE || this._version === TarsStream.Tup.TUP_COMPLEX){
-                    message.origin      = TarsPacket.RequestPacket._readFrom(is);
-                    message.iRequestId  = message.origin.iRequestId;
-                    var tup = new TarsStream.UniAttribute();
-                    tup.tupVersion = message.origin.iVersion;
-                    tup.decode(message.origin.sBuffer);
-
-                    var iResultCode = message.origin.status.get("STATUS_RESULT_CODE");
-                    iResultCode = iResultCode === undefined ? 0 : parseInt(iResultCode);
-                    message.iResultCode = iResultCode;
-                    message.origin.tup = tup;
-                    message.origin.iRet = iResultCode;
-                    message.origin.sBuffer = undefined;
-                } else {
-                    message.origin      = TarsPacket.ResponsePacket._readFrom(is);
-                    message.iRequestId  = message.origin.iRequestId;
-                    message.iResultCode = message.origin.iRet;
-                    message.sResultDesc = message.origin.sResultDesc;
-                }
-                
-
-                this.emit("message", message);
-                pos += Length;
-
-                //开始尝试第二个tars数据包的读取
-                if (BinBuffer.length - pos < 4) {
-                    break;
-                }
-                Length = BinBuffer.readUInt32BE(pos);
-                if (pos + Length > BinBuffer.length) {
-                    break;
-                }
-            }
-
-            if (pos != BinBuffer.length) {
-                var tmp = CreateNodeBuffer(BinBuffer.length - pos);
-                BinBuffer.copy(tmp, 0, pos);
-                this._data = [tmp];
-                this._bufferLength = tmp.length;
-            } else {
-                this._data = [];
-                this._bufferLength = 0;
-            }
-        }
+stream.prototype._handleError = function (error) {
+    if (this.listenerCount("error") > 0) {
+        this.emit("error", error);
+    } else {
+        this._lastError = error;
     }
 }
 
 stream.prototype.reset = function () {
-    delete this._data;
-    this._data = [];
-    this._bufferLength = 0;
+    this._decoder.reset();
 }

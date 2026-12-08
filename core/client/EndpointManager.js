@@ -147,9 +147,15 @@ EndpointManager.prototype._doEndpoints = function (result) { //如果请求主�
         newEndpoint.setId     = endpoints.value[i].setId || '';
         newEndpoint.containerName = endpoints.value[i].containerName || '';
 
-        if (this._findEndpointByInfo(newEndpoint) === undefined) { //如果不在已有列表中，则新加入
+        var existingAdapter = this._findEndpointByInfo(newEndpoint);
+        if (existingAdapter === undefined) { //如果不在已有列表中，则新加入
             bHasNew = true;
             this._addEndpoint(newEndpoint, true);
+        } else {
+            // 同一地址的 timeout/setId 变化也需要同步到已有连接。
+            existingAdapter.endpoint.iTimeout = newEndpoint.iTimeout;
+            existingAdapter.endpoint.setId = newEndpoint.setId;
+            existingAdapter.endpoint.containerName = newEndpoint.containerName;
         }
         actives.push(newEndpoint);
     }
@@ -180,7 +186,12 @@ EndpointManager.prototype._doEndpoints = function (result) { //如果请求主�
     //每次adapter列表添加新成员之后sort一次，保证所有节点的adapter顺序一致，避免出现使用hashcode时节点仍然没有分发到同一节点的情况
     if(bHasNew){
         this._adapters.sort(function(adapter1, adapter2){
-            return adapter1.endpoint.sHost > adapter2.endpoint.sHost;
+            var host1 = adapter1.endpoint.sHost;
+            var host2 = adapter2.endpoint.sHost;
+            if (host1 === host2) {
+                return adapter1.endpoint.iPort - adapter2.endpoint.iPort;
+            }
+            return host1 < host2 ? -1 : 1;
         });
     }
     //03 通知对应的ObjectProxy可以发送缓存中的请求了
@@ -239,9 +250,12 @@ EndpointManager.prototype.selectAdapterProxy = function (reqMessage) {
 
     //02 hashcode 调用
     var adapter, adapters = [];
-    var hashCode = +reqMessage.request.property['hashCode'];
-    var consistentHash = reqMessage.request.property['consistentHash'];
-    var useHashCode = consistentHash || (hashCode && !isNaN(hashCode));
+    var property = reqMessage.request.property || {};
+    var rawHashCode = property['hashCode'];
+    var hashCode = Number(rawHashCode);
+    var consistentHash = property['consistentHash'];
+    var hasHashCode = rawHashCode !== undefined && rawHashCode !== null && rawHashCode !== '' && !isNaN(hashCode);
+    var useHashCode = (consistentHash !== undefined && consistentHash !== null && consistentHash !== '') || hasHashCode;
     adapters = this._adapters.slice(0);
 
     if(useHashCode){
@@ -250,7 +264,7 @@ EndpointManager.prototype.selectAdapterProxy = function (reqMessage) {
             if(!this._hashRing) this._initHashRing();
             //这里其实应该unique的
             var range = this._hashRing.range(consistentHash, adapters.length), firstHashAdapter;
-            do{
+            while (range.length > 0) {
                 var ipPort = range[0].split(":");
                 adapter = this._findEndpointByIpPort({sHost: ipPort[0], iPort: parseInt(ipPort[1])});
                 if(!adapter){
@@ -262,13 +276,16 @@ EndpointManager.prototype.selectAdapterProxy = function (reqMessage) {
                 }
                 range.splice(0, 1);
                 if(!firstHashAdapter) firstHashAdapter = adapter;
-            } while (range.length > 0);
+            }
             adapter = firstHashAdapter;
+            if (!adapter) {
+                return;
+            }
         } else {
             // 取模哈希
             var hash;
             do {
-                hash = hashCode % adapters.length;
+                hash = ((hashCode % adapters.length) + adapters.length) % adapters.length;
                 adapter = adapters[hash];
                 if(adapter.checkActive()) {
                     return adapter;
@@ -276,7 +293,7 @@ EndpointManager.prototype.selectAdapterProxy = function (reqMessage) {
                 adapters.splice(hash, 1);
             } while (adapters.length > 0);
             adapters = this._adapters.slice(0);
-            hash = hashCode % adapters.length;
+            hash = ((hashCode % adapters.length) + adapters.length) % adapters.length;
             adapter = adapters[hash];
         }
         //强制连接
@@ -312,7 +329,10 @@ EndpointManager.prototype.doFinishInvoke = function(endpoint, iResultCode){
 
 //销毁
 EndpointManager.prototype.destroy = function () {
-    for (var i = 0; i < this._adapters.length; i++) {
-        this._adapters[i].destroy();
+    var adapters = this._adapters.slice(0);
+    this._adapters.length = 0;
+    this._hashRing = undefined;
+    for (var i = 0; i < adapters.length; i++) {
+        adapters[i].destroy();
     }
 };

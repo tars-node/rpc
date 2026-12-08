@@ -14,6 +14,13 @@ var Communicator = function () {
     this._configure     = undefined;
     this._initialized   = false;
     this._masterName    = "";
+    this._locatorUpdateListener = undefined;
+    this.ClientConfig   = {
+        SetOpen     : false,
+        SetDivision : "NULL",
+        ModuleName  : "NO_MODULE_NAME",
+        LocalIp     : ""
+    };
 };
 module.exports.Communicator = Communicator;
 
@@ -26,17 +33,11 @@ Communicator.New = function () {
     return new Communicator();
 };
 
-//通信器全局属性
-Communicator.prototype.ClientConfig = {
-    SetOpen     : false,
-    SetDivision : "NULL",
-    ModuleName  : "NO_MODULE_NAME",
-    LocalIp     : ""
-};
-
 //设置通信器的属性值
 Communicator.prototype.setProperty = function ($key, $value) { this._property[$key] = $value; this._initProperty();     };
-Communicator.prototype.getProperty = function ($key, $value) { return this._property[$key]?this._property[$key]:$value; };
+Communicator.prototype.getProperty = function ($key, $value) {
+    return Object.prototype.hasOwnProperty.call(this._property, $key) ? this._property[$key] : $value;
+};
 
 //使用配置文件初始化通信器
 Communicator.prototype.initialize  = function ($sFilePath) {
@@ -92,6 +93,10 @@ Communicator.prototype.destroy = function () {
 
         delete this._workers[key];
     }
+    if (this._locatorUpdateListener && global._tarsRpcEvents) {
+        global._tarsRpcEvents.removeListener('message', this._locatorUpdateListener);
+        this._locatorUpdateListener = undefined;
+    }
 };
 
 Communicator.prototype.disconnect = function () { //兼容老版本的接口
@@ -123,6 +128,9 @@ Communicator.prototype._initProperty = function () {
 
             this._masterName = setDivision[0] + setDivision[1] + setDivision[2] + "." + masterName;
         }
+    } else {
+        this.ClientConfig.SetOpen = false;
+        this.ClientConfig.SetDivision = "NULL";
     }
 };
 
@@ -187,9 +195,10 @@ Communicator.prototype.bindUpdateLocatorEvent = function () {
         });
     }
 
-    global._tarsRpcEvents.on('message', function(message){
+    this._locatorUpdateListener = function(message){
         if (message && message.cmd === 'tars.loadproperty') {
             updateLocator();
         }
-    });
+    };
+    global._tarsRpcEvents.on('message', this._locatorUpdateListener);
 };

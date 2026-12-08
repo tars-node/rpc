@@ -5,11 +5,16 @@
  */
 var EventEmitter = require("events").EventEmitter;
 var util         = require("util");
+var FrameDecoder = require("../util/FrameDecoder.js").FrameDecoder;
 
 var stream = function () {
     EventEmitter.call(this);
-    this._data = undefined;
     this._name = "json";
+    var self = this;
+    this._decoder = new FrameDecoder({
+        onFrame: function (payload) { self._decode(payload); },
+        onError: function (error) { self._handleError(error); }
+    });
 }
 util.inherits(stream, EventEmitter);
 
@@ -32,7 +37,7 @@ stream.prototype.compose = function ($protoMessage) {
     });
 
     var len = 4 + Buffer.byteLength(str);
-    var buf = new Buffer(len);
+    var buf = Buffer.allocUnsafe(len);
     buf.writeUInt32BE(len, 0);
     buf.write(str, 4);
 
@@ -51,41 +56,28 @@ var ProtoMessageRequest = function () {
 }
 
 stream.prototype.feed = function (data) {
-    var BinBuffer = data;
-    if (this._data != undefined) {
-        var temp = new Buffer(this._data.length + data.length);
-        this._data.copy(temp, 0);
-        data.copy(temp, this._data.length);
-        this._data = undefined;
-        BinBuffer = temp;
-    }
+    this._decoder.feed(data);
+};
 
-    for (var pos = 0; pos < BinBuffer.length; ) {
-        if (BinBuffer.length - pos < 4) {
-            break;
-        }
-        var Length = BinBuffer.readUInt32BE(pos);
-        if (pos + Length > BinBuffer.length) {
-            break;
-        }
+stream.prototype._decode = function (payload) {
+    var result       = JSON.parse(payload.toString());
+    var protoMessage = new ProtoMessageRequest();
+    protoMessage.iResultCode = result.iResultCode;
+    protoMessage.sResultDesc = result.sResultDesc;
+    protoMessage.iRequestId  = result.iRequestId;
+    protoMessage.origin      = {
+        sFuncName  : result.sFuncName,
+        Arguments  : result.Arguments
+    };
 
-        var result       = JSON.parse(BinBuffer.slice(pos + 4, pos + Length).toString());
-        var protoMessage = new ProtoMessageRequest();
-        protoMessage.iResultCode = result.iResultCode;
-        protoMessage.sResultDesc = result.sResultDesc;
-        protoMessage.iRequestId  = result.iRequestId;
-        protoMessage.origin      = {
-            sFuncName  : result.sFuncName,
-            Arugments  : result.Arguments
-        };
+    this.emit("message", protoMessage);
+};
 
-        this.emit("message", protoMessage);
-        pos += Length;
-    }
-
-    if (pos != BinBuffer.length) {
-        this._data = new Buffer(BinBuffer.length - pos);
-        BinBuffer.copy(this._data, 0, pos);
+stream.prototype._handleError = function (error) {
+    if (this.listenerCount("error") > 0) {
+        this.emit("error", error);
+    } else {
+        this._lastError = error;
     }
 }
 
@@ -93,6 +85,5 @@ stream.prototype.feed = function (data) {
  * 重置当前协议解析器
  */
 stream.prototype.reset = function () {
-    delete this._data;
-    this._data = undefined;
+    this._decoder.reset();
 }

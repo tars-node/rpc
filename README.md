@@ -617,22 +617,24 @@ packetType: 1,
 
 The peer node is considered abnormal when the following conditions are met:
 
-* Within 60 seconds, the number of timeout calls is greater than or equal to 2, and the timeout ratio is greater than 0.5
+* Within 10 seconds, the number of timeout calls is greater than or equal to 2, and the timeout ratio is greater than 0.5
 
-* Number of consecutive timeouts is greater than 5
+* Number of consecutive failures reaches 2
 
-The anomalous node will be blocked and retry every 30 seconds, and recover if successful.
+* TCP/UDP connection or protocol parsing reports an explicit error
+
+The anomalous node will be blocked and retry every 5 seconds, and recover if successful. Requests already sent but without a response are not retried automatically, avoiding duplicate execution of non-idempotent methods.
 
 If you need to modify the blocking strategy, you can call the setCheckTimeoutInfo method, as follows:
 
 ```javascript
 proxy._worker.setCheckTimeoutInfo ({
     minTimeoutInvoke: 2, // Minimum number of timeouts for strategy 1
-    checkTimeoutInterval: 60000, // Minimum time interval for strategy 1, in ms
-    frequenceFailInvoke: 5, // Number of consecutive timeouts for strategy 2
-    minFrequenceFailTime: 5000, // Minimum interval time for strategy 2 (minimum interval time from 0th to 5th timeout), unit ms
+    checkTimeoutInterval: 10000, // Minimum time interval for strategy 1, in ms
+    frequenceFailInvoke: 2, // Number of consecutive failures for strategy 2
+    minFrequenceFailTime: 0, // Minimum interval time for strategy 2, in ms
     radio: 0.5, // Timeout ratio for strategy 1
-    tryTimeInterval: 30000, // Exception node retry interval, unit ms
-    reconnectInterval: 60000 // Interval between closing and reconnecting when abnormal node connection succeeds but retry fails
+    tryTimeInterval: 5000, // Exception node retry interval, unit ms
+    reconnectInterval: 10000 // Interval between closing and reconnecting when abnormal node connection succeeds but retry fails
 })
 ```
