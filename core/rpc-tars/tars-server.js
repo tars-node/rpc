@@ -5,14 +5,17 @@ var EventEmitter = require("events").EventEmitter;
 var util         = require("util");
 var TarsStream          = require("@tars/stream");
 var TarsPacket    = require("./RequestF.js").tars;
-var CreateNodeBuffer = require("./CreateNodeBuffer");
+var FrameDecoder = require("../util/FrameDecoder.js").FrameDecoder;
 
 var stream = function () {
     EventEmitter.call(this);
 
     this._name      = "tars";
-    this._data = [];
-    this._bufferLength = 0;
+    var self = this;
+    this._decoder = new FrameDecoder({
+        onFrame: function (payload) { self._decode(payload); },
+        onError: function (error) { self._handleError(error); }
+    });
 }
 util.inherits(stream, EventEmitter);
 stream.prototype.__defineGetter__("name", function () { return this._name; });
@@ -79,8 +82,8 @@ stream.prototype.composeTUP = function ($protoMessage) {
     os._binBuffer.writeInt32(0);
     response._writeTo(os);
 
-    var lenBuffer = new Buffer(4);
-    lenBuffer.writeInt32BE(os.getBinBuffer().length, 0);
+    var lenBuffer = Buffer.allocUnsafe(4);
+    lenBuffer.writeUInt32BE(os.getBinBuffer().length, 0);
     os._binBuffer.replace(lenBuffer, 0, 4);
 
     return os.getBinBuffer().toNodeBuffer();
@@ -99,56 +102,26 @@ var ProtoMessageRequest = function () {
 }
 
 stream.prototype.feed = function (data) {
-    if (this._bufferLength < 4 && this._data.length > 0) {
-        this._data[0] = Buffer.concat([this._data[0], data]);
+    this._decoder.feed(data);
+};
+
+stream.prototype._decode = function (payload) {
+    var is      = new TarsStream.TarsInputStream(new TarsStream.BinBuffer(payload));
+    var message = new ProtoMessageRequest();
+    message.iResultCode =  0;
+    message.sResultDesc = "";
+    message.origin      = TarsPacket.RequestPacket._readFrom(is);
+    message.sFuncName   = message.origin.sFuncName;
+
+    //解包成功，将这个请求抛给上层框架，让框架去做分发
+    this.emit("message", message);
+};
+
+stream.prototype._handleError = function (error) {
+    if (this.listenerCount("error") > 0) {
+        this.emit("error", error);
     } else {
-        this._data.push(data);
-    }
-    this._bufferLength += data.length;
-
-    if (this._bufferLength > 4) {
-        var Length = this._data[0].readUInt32BE(0);
-        if (Length <= this._bufferLength) {
-            var BinBuffer = Buffer.concat(this._data, this._bufferLength)
-            for (var pos = 0; pos < BinBuffer.length; ) {
-
-                //已经发现一个完整的请求包，现在开始解包
-                var is      = new TarsStream.TarsInputStream(new TarsStream.BinBuffer(BinBuffer.slice(pos + 4, pos + Length)));
-                var message = new ProtoMessageRequest();
-                message.iResultCode =  0;
-                message.sResultDesc = "";
-                try{
-                    message.origin      = TarsPacket.RequestPacket._readFrom(is);
-                } catch(e) {
-                    console.error("[TARS]packet error");
-                    this.emit("error", e);
-                    return
-                }
-                message.sFuncName   = message.origin.sFuncName;
-
-                //解包成功，将这个请求抛给上层框架，让框架去做分发
-                this.emit("message", message);
-                pos += Length;
-
-                if (BinBuffer.length - pos < 4) {
-                    break;
-                }
-                Length = BinBuffer.readUInt32BE(pos);
-                if (pos + Length > BinBuffer.length) {
-                    break;
-                }
-            }
-
-            if (pos != BinBuffer.length) {
-                var tmp = CreateNodeBuffer(BinBuffer.length - pos);
-                BinBuffer.copy(tmp, 0, pos);
-                this._data = [tmp];
-                this._bufferLength = tmp.length;
-            } else {
-                this._data = [];
-                this._bufferLength = 0;
-            }
-        }
+        this._lastError = error;
     }
 }
 
@@ -156,7 +129,5 @@ stream.prototype.feed = function (data) {
  * 重置当前协议解析器
  */
 stream.prototype.reset = function () {
-    delete this._data;
-    this._data = [];
-    this._bufferLength = 0;
+    this._decoder.reset();
 }

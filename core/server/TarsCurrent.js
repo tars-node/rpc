@@ -15,6 +15,7 @@ var TarsCurrent = function () {
     this._timestamp      = 0;            //接受到完整请求包的时间
     this._rspcontext     = {};
     this._configure      = undefined;    //配置
+    this._responded      = false;
 };
 module.exports.TarsCurrent = TarsCurrent;
 
@@ -62,6 +63,10 @@ TarsCurrent.prototype.getRequest = function () {
 
 //适用于第三份协议时的回包函数
 TarsCurrent.prototype.sendResponse = function () {
+    if (this._responded) {
+        return;
+    }
+    this._responded = true;
     var response = new ProtoMessage.Response();
     response.origin       = this._origin;
     response.appBuffer    = Array.prototype.slice.call(arguments, 0);
@@ -73,6 +78,10 @@ TarsCurrent.prototype.sendResponse = function () {
 
 // 仅tars协议有效.开发者调用sendResponse，编码之后，由框架调用该函数返回数据
 TarsCurrent.prototype.doResponse = function ($BinBuffer) {
+    if (this._responded) {
+        return;
+    }
+    this._responded = true;
     // 处理三种需要主动上报的数据[tup_client,one_way_client,not_tars_client]
     this._report();
 
@@ -94,6 +103,10 @@ TarsCurrent.prototype.doResponse = function ($BinBuffer) {
 
 // 当出现错误时，需要给个客户端返回一个错误消息是调用
 TarsCurrent.prototype.sendErrorResponse = function ($iRet, $sMessage) {
+    if (this._responded) {
+        return;
+    }
+    this._responded = true;
     // 如果是tars协议并且是单向调用则直接返回
     if (this._adapter.isTarsProtocol() && this._origin.cPacketType == 1) { //1表示tarsONEWAY，单向调用
         return ;

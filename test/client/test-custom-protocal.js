@@ -42,7 +42,8 @@ describe("test-custom-protocal", function () {
         var prx = communicator.stringToProxy(ServantProxy, "test@" + config.customserver.endpoint);
         prx.setProtocol(Protocol.client);
         prx.rpc.createFunc("echo");
-        prx.rpc.echo("test").then(function () {
+        prx.rpc.echo("test").then(function (result) {
+            result.response.appBuffer.Arguments[0].Arguments.should.eql(["test"]);
             done()
         }).catch(function (err) {
             done(err.response? err.response.error : err);
@@ -51,7 +52,8 @@ describe("test-custom-protocal", function () {
     it("2. test rpc_call", function (done) {
         var prx = communicator.stringToProxy(ServantProxy, "test@" + config.customserver.endpoint);
         prx.setProtocol(Protocol.client);
-        prx.rpc_call(1, "echo", "test").then(function () {
+        prx.rpc_call(1, "echo", "test").then(function (result) {
+            result.response.appBuffer.Arguments[0].Arguments.should.eql(["test"]);
             done()
         }).catch(function (err) {
             done(err.response? err.response.error : err);

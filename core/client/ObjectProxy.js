@@ -13,12 +13,12 @@ var ReqMessage      = require("./ReqMessage.js").ReqMessage;
 var CheckTimeoutInfo = function ()
 {
     this.minTimeoutInvoke       = 2;        //计算的最小的超时次数, 默认2次(在checkTimeoutInterval时间内超过了minTimeoutInvoke, 才计算超时)
-    this.checkTimeoutInterval   = 60000;    //统计时间间隔, (默认60s, 不能小于30s)
-    this.frequenceFailInvoke    = 5;        //连续失败次数
-    this.minFrequenceFailTime   = 5;        //
+    this.checkTimeoutInterval   = 10000;    //统计时间间隔, 默认10s
+    this.frequenceFailInvoke    = 2;        //连续失败次数
+    this.minFrequenceFailTime   = 0;        //连续失败达到阈值后立即屏蔽
     this.radio                  = 0.5;      //超时比例 > 该值则认为超时了 (0.1 <= radio <= 1.0)
-    this.tryTimeInterval        = 30000;    //重试时间间隔，单位毫秒
-    this.reconnectInterval      = 60000;    //非活跃节点调用失败时的重连时间间隔
+    this.tryTimeInterval        = 5000;     //重试时间间隔，单位毫秒
+    this.reconnectInterval      = 10000;   //非活跃节点调用失败时的重连时间间隔
 };
 
 ///////////////////////////////////////////////定义调用类///////////////////////////////////////////////////////////////
@@ -36,6 +36,7 @@ var ObjectProxy = function () {
     this._bRetryOnDestroy   = false;        //节点销毁时是否将发送失败的调用返还队列
     this._checkTimeoutInfo  = new CheckTimeoutInfo();
     this._iTransPoolSize     = 1;            //adapter中远端连接池大小
+    this._destroyed         = false;
 };
 module.exports.ObjectProxy = ObjectProxy;
 
@@ -87,6 +88,9 @@ ObjectProxy.prototype.setTransPoolSize = function (size) {
 //当重新连接或者第一次连接上服务端时，传输类回调当前函数
 ObjectProxy.prototype.doInvoke = function () {
     var self = this;
+    if (self._destroyed) {
+        return;
+    }
 
     self._pTimeoutQueue.forEach(function (key) {
         var reqMessage = self._pTimeoutQueue.pop(key, true);
@@ -116,11 +120,20 @@ ObjectProxy.prototype.doInvokeException = function ($reqMessage) {
 };
 
 ObjectProxy.prototype.invoke = function($reqMessage) {
+    if (this._destroyed) {
+        $reqMessage.clearTimeout();
+        $reqMessage.promise.reject(new RpcCallError({
+            request: $reqMessage,
+            response: undefined,
+            error: {code: TarsError.CLIENT.CONN_CLOSED, message: "rpc communicator has been destroyed"}
+        }));
+        return $reqMessage.promise.promise;
+    }
     var adapter  = this._manager.selectAdapterProxy($reqMessage);
     if (adapter) {
         adapter.invoke($reqMessage);
     } else {
-        var hashCode = $reqMessage.request.property['hashCode'];
+        var hashCode = ($reqMessage.request.property || {})['hashCode'];
 
         var adapters = this._manager.getAllAdapters() || [];
 
@@ -202,5 +215,23 @@ ObjectProxy.prototype.setSyncInvokeFinish = function(bSync){
 }
 
 ObjectProxy.prototype.destroy = function () {
+    if (this._destroyed) {
+        return;
+    }
+    this._destroyed = true;
+    if (this.OnFinishInvoke) {
+        process.removeListener("message", this.OnFinishInvoke);
+    }
+    this._pTimeoutQueue.forEach(function (key) {
+        var reqMessage = this._pTimeoutQueue.pop(key, true);
+        if (reqMessage) {
+            reqMessage.clearTimeout();
+            reqMessage.promise.reject(new RpcCallError({
+                request: reqMessage,
+                response: undefined,
+                error: {code: TarsError.CLIENT.CONN_CLOSED, message: "rpc communicator has been destroyed"}
+            }));
+        }
+    }.bind(this));
     this._manager.destroy();
 };

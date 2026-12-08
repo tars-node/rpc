@@ -75,12 +75,13 @@ describe("test-rpc-call", function () {
         let obj = `${config.mockServer.servant}@${config.mockServer.activeEndpoints[0]}:${config.mockServer.activeEndpoints[1]}`
         var prx = communicator.stringToProxy(TRom.NodeTarsProxy, obj);
         Promise.all([
-            prx.testRpcCall("test", {hashCode:1}),
-            prx.testRpcCall("test", {hashCode:1})
+            prx.testRpcCall("test", {hashCode:0}),
+            prx.testRpcCall("test", {hashCode:0}),
+            prx.testRpcCall("test", {hashCode:-1}),
+            prx.testRpcCall("test", {hashCode:-1})
         ]).then(function (data) {
-            var ret0 = data[0].response.return;
-            var ret1 = data[1].response.return;
-            ret0.should.equal(ret1);
+            data[0].response.return.should.equal(data[1].response.return);
+            data[2].response.return.should.equal(data[3].response.return);
             done();
         }).catch(function (err) {
             done(err.response? err.response.error : err);

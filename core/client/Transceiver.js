@@ -50,8 +50,8 @@ TCPTransceiver.prototype.reconnect = function () {
     self._socket.connect(self._endpoint.iPort, self._endpoint.sHost);
     self._socket_evt = {
         connect : function()     { self._status = Transceiver.ES_CONNECTED; self._adapter.doInvoke();  },
-        close   : function()     { self.close(); },
-        error   : function()     { self.close(); },
+        close   : function()     { self.close(); self._adapter._onTransceiverFailure(); },
+        error   : function()     { self.close(); self._adapter._onTransceiverFailure(); },
         data    : function(data) { self._stream.feed(data); }
     };
 
@@ -60,6 +60,7 @@ TCPTransceiver.prototype.reconnect = function () {
     self._socket.on("error",   self._socket_evt.error);
     self._socket.on("close",   self._socket_evt.close);
     self._stream.on("message", function($protoMessage) { self._adapter.doResponse($protoMessage); });
+    self._stream.on("error", function() { self.close(); self._adapter._onTransceiverFailure(); });
 };
 
 //发送未经编码的请求
@@ -130,8 +131,10 @@ UDPTransceiver.prototype.reconnect = function () {
     //设置协议类型，feed的时候需要区分tars和tup编码
     self._stream._version = self._adapter._worker.version || 1;
     self._socket = dgram.createSocket("udp4");
+    self._socket.on("error", function() { self.close(); self._adapter._onTransceiverFailure(); });
     self._socket.on("message", function ($msg) { self._stream.reset(); self._stream.feed($msg);    });
     self._stream.on("message", function ($protoMessage) { self._adapter.doResponse($protoMessage); });
+    self._stream.on("error", function() { self.close(); self._adapter._onTransceiverFailure(); });
     self._status = Transceiver.ES_CONNECTED;
 };
 
@@ -152,7 +155,10 @@ UDPTransceiver.prototype.close = function () {
     this._status = Transceiver.ES_UNCONNECTED;
     this._stream = undefined;
 
-    this._socket.close();
+    if (this._socket) {
+        this._socket.close();
+        this._socket = undefined;
+    }
 
     //原来的地址已经失效，现在清空，下次调用接口时重新获取
     this._localEndpoint = undefined;

@@ -635,22 +635,24 @@ prx.getUsrName(param,{
 
 满足下述条件时会认为对端节点异常：
 
-* 60 秒内, 超时调用次数大于等于 2, 超时比率大于 0.5
+* 10 秒内, 超时调用次数大于等于 2, 超时比率大于 0.5
 
-* 连续超时次数大于 5
+* 连续失败次数达到 2 次
 
-异常节点将会被屏蔽，并每隔 30 秒重试，如果成功则恢复。
+* TCP/UDP 连接或协议解析发生明确错误时立即屏蔽当前节点
+
+异常节点将会被屏蔽，并每隔 5 秒重试，如果成功则恢复。已经发送但尚未收到响应的请求不会自动重试，避免非幂等接口重复执行。
 
 若需要修改屏蔽策略，可调用 `setCheckTimeoutInfo` 方法，如下：
 
 ```javascript
 proxy._worker.setCheckTimeoutInfo({
     minTimeoutInvoke     : 2,      //策略1的最小超时次数
-    checkTimeoutInterval : 60000,  //策略1的最小时间间隔，单位ms
-    frequenceFailInvoke  : 5,      //策略2的连续超时次数
-    minFrequenceFailTime : 5000,   //策略2的最小间隔时间(从第0次到第5次超时的最小间隔时间)，单位ms
+    checkTimeoutInterval : 10000,  //策略1的最小时间间隔，单位ms
+    frequenceFailInvoke  : 2,       //策略2的连续失败次数
+    minFrequenceFailTime : 0,       //策略2达到阈值后的最小间隔时间，单位ms
     radio                : 0.5,    //策略1的超时比率
-    tryTimeInterval      : 30000,  //异常节点重试时间间隔，单位ms
-    reconnectInterval    : 60000   //异常节点连接成功但重试失败时，关闭连接且重新连接的间隔
+    tryTimeInterval      : 5000,   //异常节点重试时间间隔，单位ms
+    reconnectInterval    : 10000  //异常节点连接成功但重试失败时，关闭连接且重新连接的间隔
 })
 ```
