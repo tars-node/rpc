@@ -170,6 +170,21 @@ AdapterProxy.prototype.destroy = function () {
 
 //请求返回了，并且Transceiver获得了一个完整的请求，由Transceiver回调该接口
 AdapterProxy.prototype.doResponse = function ($rspMessage) {
+    if ($rspMessage.iRequestId === 0 && $rspMessage.origin && $rspMessage.origin.iVersion === 1) {
+        var packet = $rspMessage.origin;
+        var worker = this._worker;
+        var callback = worker.onPush;
+        if (callback && packet.cPacketType === 0 && packet.iRet === 0 && packet.sResultDesc !== "_reconnect_") {
+            var payload = packet.sBuffer.toNodeBuffer();
+            setImmediate(function () {
+                if (worker.onPush !== callback) return;
+                try {
+                    Promise.resolve(callback(payload, packet)).catch(function (err) { console.error(err); });
+                } catch (err) { console.error(err); }
+            });
+        }
+        return;
+    }
     var reqMessage = this._pTimeoutQueueY.pop($rspMessage.iRequestId, true);
     //如果在当前已发送队列中没有发现该请求，有可能是因为超时被删除了,或者是单向请求压根没加入队列
     if (reqMessage === undefined) {

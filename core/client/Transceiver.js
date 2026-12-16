@@ -59,7 +59,15 @@ TCPTransceiver.prototype.reconnect = function () {
     self._socket.on("data",    self._socket_evt.data);
     self._socket.on("error",   self._socket_evt.error);
     self._socket.on("close",   self._socket_evt.close);
-    self._stream.on("message", function($protoMessage) { self._adapter.doResponse($protoMessage); });
+    self._stream.on("message", function(message) {
+        var packet = message.origin;
+        if (message.iRequestId === 0 && packet && packet.iVersion === 1 && packet.sResultDesc === "_reconnect_") {
+            // Drain the current socket. A later invocation reconnects through the same worker.
+            if (self._socket) self._socket.end();
+            return;
+        }
+        self._adapter.doResponse(message);
+    });
     self._stream.on("error", function() { self.close(); self._adapter._onTransceiverFailure(); });
 };
 

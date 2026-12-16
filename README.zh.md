@@ -656,3 +656,7 @@ proxy._worker.setCheckTimeoutInfo({
     reconnectInterval    : 10000  //异常节点连接成功但重试失败时，关闭连接且重新连接的间隔
 })
 ```
+
+## TARS v1 Push Callback
+
+在首次调用前执行 `proxy.setPushCallback((bytes, packet) => …)`，传 null 注销。共享同一个连接池的代理共用一个订阅。新生成的 runtime=tars JS 和 TS 代理支持 `proxy.setTypedPushCallback(api.PushNotice, handler)`。服务端使用 `current.sendPushResponse(notice.toBinBuffer().toNodeBuffer(), "onNotice")`，普通响应仍需单独发送。重新连接后由业务重新订阅。

@@ -22,6 +22,7 @@ export interface InvokeProperty {
 }
 
 export interface TarsCurrent {
+  sendPushResponse(payload: Buffer, method?: string): void
   readonly application: HeroServer
   readonly communicator: Communicator
 
@@ -419,6 +420,7 @@ export interface HeroServerStatic {
 }
 
 export class ServantProxy {
+  setPushCallback(callback: ((payload: Buffer, packet: unknown) => void) | null): void
   readonly rpc: any
   setTimeout (iTimeout: number): void
   setProtocol (protocol: ProtocolConstructor): void
