@@ -76,6 +76,20 @@ TarsCurrent.prototype.sendResponse = function () {
     this._transceiver.send(response);
 };
 
+// A notification never consumes the ordinary reply for this request.
+TarsCurrent.prototype.sendPushResponse = function (payload, method) {
+    if (!this._adapter.isTarsProtocol() || this._origin.iVersion !== 1) {
+        throw new Error("Push requires TARS v1");
+    }
+    var response = new ProtoMessage.Response();
+    response.origin = { iVersion: 1, iRequestId: 0, iMessageType: 0 };
+    response.appBuffer = new (require("@tars/stream").BinBuffer)(payload);
+    response.iResultCode = 0;
+    response.sResultDesc = "";
+    response.pushMethod = method;
+    this._transceiver.send(response);
+};
+
 // 仅tars协议有效.开发者调用sendResponse，编码之后，由框架调用该函数返回数据
 TarsCurrent.prototype.doResponse = function ($BinBuffer) {
     if (this._responded) {

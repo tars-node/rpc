@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.0.18 (2026-12-18)
+
+- Handle push frames on shared RPC connections and lock the stream dependency for clean npm installs.
+- 支持共享 RPC 连接的消息推送，锁定 stream 依赖以支持全新安装。
+
 ## [2.0.17] - 2026-12-08
 
 ### Changed

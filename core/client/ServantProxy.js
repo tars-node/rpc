@@ -10,6 +10,11 @@ var ServantProxy = function () {
     this._rpc    = undefined;
 };
 module.exports.ServantProxy = ServantProxy;
+// Proxies for the same object share a connection pool and one push subscription.
+ServantProxy.prototype.setPushCallback = function (callback) {
+    if (callback != null && typeof callback !== "function") throw new TypeError("Expected push callback");
+    this._worker.onPush = callback;
+};
 
 ServantProxy.prototype.__defineGetter__("rpc", function () { return this._rpc; });
 

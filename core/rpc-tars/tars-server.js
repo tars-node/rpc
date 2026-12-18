@@ -42,6 +42,7 @@ stream.prototype.composeTARS = function ($protoMessage) {
     response.iRet         = $protoMessage.iResultCode;          //框架层的错误代码
     response.sResultDesc  = $protoMessage.sResultDesc;          //框架层的错误消息
 
+    if ($protoMessage.pushMethod) response.status.insert("TARS_FUNC", $protoMessage.pushMethod);
     if ($protoMessage.property && $protoMessage.property.context) { //服务端需要返回附加数据
         for (var key in $protoMessage.property.context) {
             response.context.insert(key.toString(), $protoMessage.property.context[key].toString());

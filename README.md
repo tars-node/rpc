@@ -638,3 +638,7 @@ proxy._worker.setCheckTimeoutInfo ({
     reconnectInterval: 10000 // Interval between closing and reconnecting when abnormal node connection succeeds but retry fails
 })
 ```
+
+## TARS v1 Push Callback
+
+Register `proxy.setPushCallback((bytes, packet) => …)` before the first TARS v1 call. Proxies sharing an object worker share one subscription. Use `proxy.setPushCallback(null)` to remove it. With newly generated runtime=tars JS/TS bindings use `proxy.setTypedPushCallback(api.PushNotice, handler)`. On the server call `current.sendPushResponse(notice.toBinBuffer().toNodeBuffer(), "onNotice")` independently of sendResponse. Reissue the application subscription after reconnect.
