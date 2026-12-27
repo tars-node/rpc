@@ -191,6 +191,11 @@ AdapterProxy.prototype.doResponse = function ($rspMessage) {
         return ;
     }
     reqMessage.clearTimeout();
+    if ($rspMessage.emptyTup && $rspMessage.iResultCode === 0 &&
+        reqMessage.request.sFuncName !== "tars_ping") {
+        $rspMessage.iResultCode = TarsError.CLIENT.DECODE_ERROR;
+        $rspMessage.sResultDesc = "Missing TUP attributes";
+    }
     reqMessage.adapter.finishInvoke($rspMessage.iResultCode, reqMessage);
 
     if ($rspMessage.iResultCode === 0) {

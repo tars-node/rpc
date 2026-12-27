@@ -96,11 +96,18 @@ stream.prototype._decode = function (payload) {
         message.iRequestId  = message.origin.iRequestId;
         var tup = new TarsStream.UniAttribute();
         tup.tupVersion = message.origin.iVersion;
-        tup.decode(message.origin.sBuffer);
+        // Old servers can omit both the attribute map and function name.
+        // Only the pending request can identify a successful health check.
+        if (message.origin.sBuffer.length === 0) {
+            message.emptyTup = true;
+        } else {
+            tup.decode(message.origin.sBuffer);
+        }
 
         var iResultCode = message.origin.status.get("STATUS_RESULT_CODE");
         iResultCode = iResultCode === undefined ? 0 : parseInt(iResultCode);
         message.iResultCode = iResultCode;
+        message.sResultDesc = message.origin.status.get("STATUS_RESULT_DESC") || "";
         message.origin.tup = tup;
         message.origin.iRet = iResultCode;
         message.origin.sBuffer = undefined;
