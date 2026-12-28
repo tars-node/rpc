@@ -21,4 +21,4 @@ jobs:
         shell: bash
         run: |
           npm ci --ignore-scripts
-          node_modules/.bin/mocha test/unit --exit
+          node_modules/.bin/mocha test/unit test/client --exit

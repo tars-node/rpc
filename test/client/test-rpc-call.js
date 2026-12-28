@@ -33,6 +33,22 @@ describe("test-rpc-call", function () {
         communicator.destroy();
     })
 
+    it("matches concurrent replies and recovers after an unanswered request", async function () {
+        const proxy = communicator.stringToProxy(TRom.NodeTarsProxy,
+            config.mockServer.servant + "@" + config.mockServer.activeEndpoints[0]);
+        const inputs = Array.from({length: 24}, (_, i) => "你好-" + i);
+        const replies = await Promise.all(inputs.map(value => proxy.testRpcCall(value)));
+        replies.map(item => item.response.arguments.sValue).should.eql(inputs);
+
+        // The mock deliberately leaves test() unanswered.
+        proxy.setTimeout(150);
+        await require("node:assert/strict").rejects(proxy.test(),
+            err => err.response.error.code === -13001);
+        proxy.setTimeout(2000);
+        const reply = await proxy.testRpcCall("after timeout");
+        reply.response.arguments.sValue.should.equal("after timeout");
+    });
+
     it("1. basic rpc call", function (done) {
         let obj = `${config.mockServer.servant}@${config.mockServer.activeEndpoints[0]}`
         var prx = communicator.stringToProxy(TRom.NodeTarsProxy, obj);

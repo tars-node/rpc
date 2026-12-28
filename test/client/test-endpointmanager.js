@@ -8,7 +8,7 @@ var TRom = require("./mockserver/NodeTarsProxy").TRom;
 var config       = require("./config.json")
 
 describe("test-endpointmanager", function () {
-    this.timeout(0);
+    this.timeout(10000);
     var locator, mockServers = [], communicator;
 
     before(function(done) {
@@ -36,6 +36,31 @@ describe("test-endpointmanager", function () {
     afterEach(function() {
         communicator.destroy();
     })
+
+    it("discovers a newly available node and removes a withdrawn one", async function () {
+        communicator.setProperty("locator", config.locator.servant + "@" + config.locator.endpoint);
+        const proxy = communicator.stringToProxy(TRom.NodeTarsProxy, config.mockServer.servant);
+        const manager = proxy._worker._manager;
+        const original = config.mockServer.activeEndpoints;
+        async function refresh(endpoints) {
+            config.mockServer.activeEndpoints = endpoints;
+            manager._iRefreshTime = 0;
+            manager._dns();
+            while (manager._bRequest) await new Promise(resolve => setTimeout(resolve, 10));
+            manager.getAllAdapters().map(a => a.endpoint.iPort).should.eql(
+                endpoints.map(ep => require("@tars/utils").Endpoint.parse(ep).iPort));
+        }
+        try {
+            await refresh([]);
+            manager._iRefreshTime.should.be.above(0);
+            await refresh(original);
+            await refresh(original.slice(1));
+            const result = await proxy.testRpcCall("refresh");
+            result.response.arguments.sValue.should.equal("refresh");
+        } finally {
+            config.mockServer.activeEndpoints = original;
+        }
+    });
 
     it("1. test call locator", function (done) {
         communicator.setProperty("locator", `${config.locator.servant}@${config.locator.endpoint}`);

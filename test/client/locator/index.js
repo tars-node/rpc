@@ -1,5 +1,5 @@
 var TarsSvr = require("../../../protal.js").server;
-var tars    = require("./QueryF.js").tars;
+var tars    = require("./QueryFImp.js").tars;
 var config  = require("../config.json")
 
 function StartLocator(){
